@@ -1,51 +1,97 @@
 
-// ==========================================
-// Penpower AI Assistant ↔ Jahnavi Voice Bridge
-// বাংলা উত্তর গ্রহণ ও জাহ্নবী কণ্ঠে পাঠানো
-// ==========================================
+/* ==========================================
+   PENPOWER AI ASSISTANT + JAHNAVI VOICE
+   বাংলা উত্তর গ্রহণ ও কণ্ঠে পাঠ
+   ========================================== */
 
-const ALLOWED_ORIGIN = "https://penpowerbd.blogspot.com";
+(function () {
+  "use strict";
 
-window.addEventListener("message", function (event) {
+  const PARENT_ORIGIN = "https://penpowerbd.blogspot.com";
 
-  // শুধু Penpower ওয়েবসাইটের বার্তা গ্রহণ করবে
-  if (event.origin !== ALLOWED_ORIGIN) return;
+  let readyTimer = null;
 
-  const data = event.data;
+  function sendStatus(type, message) {
+    if (window.parent !== window) {
+      window.parent.postMessage(
+        { type: type, message: message },
+        PARENT_ORIGIN
+      );
+    }
+  }
 
-  if (!data || data.type !== "PENPOWER_SPEAK") return;
+  async function speakWithJahnavi(text) {
+    try {
+      const options = {
+        speed: 1,
+        writer_temp: 0.7,
+        pitch_shift: 0.6,
+        seed: Math.floor(Math.random() * 1000000)
+      };
 
-  const text = String(data.text || "").trim();
+      await window.mithi.synth(
+        text,
+        "bn",
+        "jahnavi",
+        options,
+        true
+      );
 
-  if (!text) return;
+      sendStatus("PENPOWER_VOICE_DONE", "Voice completed");
 
-  // ভয়েস প্রস্তুত হলে উত্তরটি পড়বে
-  const waitForVoice = setInterval(function () {
+    } catch (error) {
+      console.error("Jahnavi Voice Error:", error);
 
-    if (!window.mithi || !window.mithi.ready) return;
+      sendStatus(
+        "PENPOWER_VOICE_ERROR",
+        String(error)
+      );
+    }
+  }
 
-    clearInterval(waitForVoice);
+  window.addEventListener("message", function (event) {
 
-    // বাংলা ভাষা নির্বাচন
-    const bengali = [...document.querySelectorAll(".lang")]
-      .find(button => button.title === "Bengali");
+    if (event.origin !== PARENT_ORIGIN) return;
+    if (event.source !== window.parent) return;
 
-    if (bengali) bengali.click();
+    const data = event.data;
 
-    // Jahnavi কণ্ঠ নির্বাচন
-    const jahnavi = [...document.querySelectorAll(".voice")]
-      .find(item => item.textContent.includes("Jahnavi"));
+    if (!data || data.type !== "PENPOWER_SPEAK") return;
 
-    if (jahnavi) jahnavi.click();
+    const text = String(data.text || "").trim();
 
-    // উত্তর বসানো
-    const textBox = document.getElementById("text");
-    textBox.value = text;
-    textBox.dispatchEvent(new Event("input", { bubbles: true }));
+    if (!text) return;
 
-    // Speak বাটনে ক্লিক
-    document.getElementById("speak").click();
+    clearInterval(readyTimer);
 
-  }, 500);
+    let attempts = 0;
 
-});
+    readyTimer = setInterval(function () {
+
+      if (window.mithi && window.mithi.ready) {
+
+        clearInterval(readyTimer);
+        readyTimer = null;
+
+        speakWithJahnavi(text);
+
+      } else {
+
+        attempts++;
+
+        if (attempts >= 360) {
+          clearInterval(readyTimer);
+          readyTimer = null;
+
+          sendStatus(
+            "PENPOWER_VOICE_ERROR",
+            "Voice engine is not ready"
+          );
+        }
+      }
+
+    }, 500);
+
+  });
+
+})();
