@@ -1,7 +1,7 @@
 
 /* ==========================================
    PENPOWER AI ASSISTANT + JAHNAVI VOICE
-   বাংলা উত্তর গ্রহণ ও কণ্ঠে পাঠ
+   বাংলা উত্তর গ্রহণ, কণ্ঠে পাঠ ও বন্ধ
    ========================================== */
 
 (function () {
@@ -10,6 +10,7 @@
   const PARENT_ORIGIN = "https://penpowerbd.blogspot.com";
 
   let readyTimer = null;
+  let requestToken = 0;
 
   function sendStatus(type, message) {
     if (window.parent !== window) {
@@ -20,7 +21,23 @@
     }
   }
 
-  async function speakWithJahnavi(text) {
+  function stopJahnavi() {
+    requestToken++;
+
+    if (readyTimer !== null) {
+      clearInterval(readyTimer);
+      readyTimer = null;
+    }
+
+    if (
+      window.mithi &&
+      typeof window.mithi.stop === "function"
+    ) {
+      window.mithi.stop();
+    }
+  }
+
+  async function speakWithJahnavi(text, token) {
     try {
       const options = {
         speed: 1,
@@ -37,15 +54,26 @@
         true
       );
 
-      sendStatus("PENPOWER_VOICE_DONE", "Voice completed");
+      if (token === requestToken) {
+        sendStatus(
+          "PENPOWER_VOICE_DONE",
+          "Voice completed"
+        );
+      }
 
     } catch (error) {
-      console.error("Jahnavi Voice Error:", error);
 
-      sendStatus(
-        "PENPOWER_VOICE_ERROR",
-        String(error)
-      );
+      if (
+        String(error) !== "stopped" &&
+        token === requestToken
+      ) {
+        console.error("Jahnavi Voice Error:", error);
+
+        sendStatus(
+          "PENPOWER_VOICE_ERROR",
+          String(error)
+        );
+      }
     }
   }
 
@@ -56,30 +84,54 @@
 
     const data = event.data;
 
-    if (!data || data.type !== "PENPOWER_SPEAK") return;
+    if (!data || typeof data.type !== "string") return;
+
+    /* উত্তর শোনা বন্ধ করার নির্দেশ */
+    if (data.type === "PENPOWER_STOP") {
+
+      stopJahnavi();
+
+      sendStatus(
+        "PENPOWER_VOICE_STOPPED",
+        "Voice stopped"
+      );
+
+      return;
+    }
+
+    /* নতুন উত্তর শোনার নির্দেশ */
+    if (data.type !== "PENPOWER_SPEAK") return;
 
     const text = String(data.text || "").trim();
 
     if (!text) return;
 
-    clearInterval(readyTimer);
+    stopJahnavi();
 
+    const token = requestToken;
     let attempts = 0;
 
     readyTimer = setInterval(function () {
+
+      if (token !== requestToken) {
+        clearInterval(readyTimer);
+        readyTimer = null;
+        return;
+      }
 
       if (window.mithi && window.mithi.ready) {
 
         clearInterval(readyTimer);
         readyTimer = null;
 
-        speakWithJahnavi(text);
+        speakWithJahnavi(text, token);
 
       } else {
 
         attempts++;
 
         if (attempts >= 360) {
+
           clearInterval(readyTimer);
           readyTimer = null;
 
